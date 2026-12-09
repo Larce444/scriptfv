@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+-- Verificação de Cliente
 if not RunService:IsClient() then return end
 
 local player = Players.LocalPlayer
@@ -18,19 +19,19 @@ local colors = {
     muted = Color3.fromRGB(175, 181, 198),
 }
 
--- Função Helper: Criar Instância
-local function create(className, parent, properties)
+-- Helper: Criar Instância com Proteção
+local function safeCreate(className, parent, properties)
     local object = Instance.new(className)
     for property, value in pairs(properties) do
-        object[property] = value
+        pcall(function() object[property] = value end)
     end
     object.Parent = parent
     return object
 end
 
--- Função Helper: Criar Controle de Texto
+-- Helper: Criar Controle de Texto
 local function textControl(className, parent, text, size, position)
-    return create(className, parent, {
+    return safeCreate(className, parent, {
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Font = Enum.Font.Code,
@@ -43,23 +44,23 @@ local function textControl(className, parent, text, size, position)
 end
 
 -- Setup da UI
-local screen = create("ScreenGui", playerGui, {
+local screen = safeCreate("ScreenGui", playerGui, {
     Name = "ImGuiDemo",
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 })
 
-local panel = create("Frame", screen, {
+local panel = safeCreate("Frame", screen, {
     AnchorPoint = Vector2.new(0.5, 0.5),
     Position = UDim2.fromScale(0.5, 0.5),
     Size = UDim2.new(1, -32, 0, 286),
     BackgroundColor3 = colors.panel,
     BorderSizePixel = 0,
 })
-create("UISizeConstraint", panel, { MaxSize = Vector2.new(360, 286) })
-create("UIStroke", panel, { Color = colors.border, Thickness = 1 })
+safeCreate("UISizeConstraint", panel, { MaxSize = Vector2.new(360, 286) })
+safeCreate("UIStroke", panel, { Color = colors.border, Thickness = 1 })
 
-local header = create("Frame", panel, {
+local header = safeCreate("Frame", panel, {
     BackgroundColor3 = colors.header,
     BorderSizePixel = 0,
     Size = UDim2.new(1, 0, 0, 38),
@@ -72,12 +73,12 @@ local hide = textControl("TextButton", header, "−", UDim2.fromOffset(38, 38), 
 hide.BackgroundColor3 = colors.control
 hide.BackgroundTransparency = 0
 
-local content = create("Frame", panel, {
+local content = safeCreate("Frame", panel, {
     BackgroundTransparency = 1,
     Position = UDim2.fromOffset(12, 50),
     Size = UDim2.new(1, -24, 1, -62),
 })
-create("UIListLayout", content, {
+safeCreate("UIListLayout", content, {
     Padding = UDim.new(0, 8),
     SortOrder = Enum.SortOrder.LayoutOrder,
 })
@@ -130,6 +131,11 @@ local function getHumanoid()
     return character and character:FindFirstChildOfClass("Humanoid")
 end
 
+local function getRoot()
+    local character = player.Character
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
 local function applyDefaultStats()
     local humanoid = getHumanoid()
     if humanoid then
@@ -139,9 +145,9 @@ local function applyDefaultStats()
     end
 end
 
--- Auto-aplicar stats ao carregar e ao respawnar
+-- Auto-aplicar stats
 local function onCharacterAdded()
-    -- Pequeno delay para garantir que o Character está totalmente carregado
+    -- Usa task.defer para não bloquear o carregamento
     task.defer(applyDefaultStats)
 end
 
@@ -196,11 +202,12 @@ stamina.Activated:Connect(function()
     stamina.BackgroundColor3 = if enabled then colors.accent else colors.control
 end)
 
--- Lógica de Voo
+-- Lógica de Voo (Otimizada e Estável)
 local fly = addRow("TextButton", "[ ] Voar", 5)
-local flightConnection
-local flightAttachment
-local velocityConstraint
+local flightActive = false
+local flightConnection = nil
+local velocityConstraint = nil
+local flightAttachment = nil
 
 local function stopFlight()
     if flightConnection then
@@ -215,33 +222,40 @@ local function stopFlight()
         flightAttachment:Destroy()
         flightAttachment = nil
     end
+    flightActive = false
     fly.Text = "[ ] Voar"
     fly.BackgroundColor3 = colors.control
 end
 
 fly.Activated:Connect(function()
-    if flightConnection then
+    if flightActive then
         stopFlight()
         return
     end
 
     local humanoid = getHumanoid()
-    local root = humanoid and humanoid.RootPart
-    if not root or humanoid.Health <= 0 or humanoid.SeatPart then
+    local root = getRoot()
+    
+    if not root or not humanoid or humanoid.Health <= 0 or humanoid.SeatPart then
         status.Text = "Entre em pé para ativar o voo."
         return
     end
 
-    flightAttachment = create("Attachment", root, { Name = "DebugFlight" })
-    velocityConstraint = create("LinearVelocity", flightAttachment, {
+    flightAttachment = safeCreate("Attachment", root, { Name = "DebugFlight" })
+    velocityConstraint = safeCreate("LinearVelocity", flightAttachment, {
         Attachment0 = flightAttachment,
         RelativeTo = Enum.ActuatorRelativeTo.World,
         ForceLimitsEnabled = false,
         VectorVelocity = Vector3.zero,
     })
+    
+    flightActive = true
+    fly.Text = "[x] Voar"
+    fly.BackgroundColor3 = colors.accent
 
     flightConnection = RunService.PreSimulation:Connect(function()
-        -- Verifica se ainda está vivo e com raiz
+        -- Verificações de Segurança
+        if not flightActive then return end
         if not root or not root:IsDescendantOf(workspace) or humanoid.Health <= 0 or humanoid.SeatPart then
             stopFlight()
             return
@@ -257,17 +271,10 @@ fly.Activated:Connect(function()
             end
         end
         
-        -- Calcula velocidade baseada na direção do movimento do jogador
         local moveDir = humanoid.MoveDirection
         velocityConstraint.VectorVelocity = moveDir * 60 + Vector3.new(0, height * 45, 0)
     end)
-
-    fly.Text = "[x] Voar"
-    fly.BackgroundColor3 = colors.accent
 end)
 
 -- Limpeza ao sair
 player.CharacterRemoving:Connect(stopFlight)
-
--- Limpeza ao destruir o script (opcional, mas bom para executors)
--- Note: Em executors, o script não é "destruído" normalmente, mas se você usar um outro script que remova, isso ajuda.
