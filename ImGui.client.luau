@@ -2,18 +2,12 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
-if not RunService:IsClient() then
-    return
-end
+if not RunService:IsClient() then return end
 
 local player = Players.LocalPlayer
-local playerScripts = player:WaitForChild("PlayerScripts")
-if not script or not script:IsA("LocalScript") or not script:IsDescendantOf(playerScripts) then
-    return
-end
-
 local playerGui = player:WaitForChild("PlayerGui")
 
+-- Color Palette
 local colors = {
     panel = Color3.fromRGB(24, 25, 30),
     header = Color3.fromRGB(35, 40, 55),
@@ -24,6 +18,7 @@ local colors = {
     muted = Color3.fromRGB(175, 181, 198),
 }
 
+-- Helper: Create Instance
 local function create(className, parent, properties)
     local object = Instance.new(className)
     for property, value in pairs(properties) do
@@ -33,21 +28,7 @@ local function create(className, parent, properties)
     return object
 end
 
-local screen = create("ScreenGui", playerGui, {
-    Name = "ImGuiDemo",
-    ResetOnSpawn = false,
-})
-
-local panel = create("Frame", screen, {
-    AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5),
-    Size = UDim2.new(1, -32, 0, 286),
-    BackgroundColor3 = colors.panel,
-    BorderSizePixel = 0,
-})
-create("UISizeConstraint", panel, { MaxSize = Vector2.new(360, 286) })
-create("UIStroke", panel, { Color = colors.border, Thickness = 1 })
-
+-- Helper: Create Text Control
 local function textControl(className, parent, text, size, position)
     return create(className, parent, {
         BackgroundTransparency = 1,
@@ -61,14 +42,35 @@ local function textControl(className, parent, text, size, position)
     })
 end
 
+-- UI Setup
+local screen = create("ScreenGui", playerGui, {
+    Name = "ImGuiDemo",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+
+local panel = create("Frame", screen, {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.new(1, -32, 0, 286),
+    BackgroundColor3 = colors.panel,
+    BorderSizePixel = 0,
+})
+create("UISizeConstraint", panel, { MaxSize = Vector2.new(360, 286) })
+create("UIStroke", panel, { Color = colors.border, Thickness = 1 })
+
 local header = create("Frame", panel, {
     BackgroundColor3 = colors.header,
     BorderSizePixel = 0,
     Size = UDim2.new(1, 0, 0, 38),
 })
+
 local title = textControl("TextLabel", header, "Painel ImGui", UDim2.new(1, -56, 1, 0), UDim2.fromOffset(12, 0))
 title.TextXAlignment = Enum.TextXAlignment.Left
+
 local hide = textControl("TextButton", header, "−", UDim2.fromOffset(38, 38), UDim2.new(1, -38, 0, 0))
+hide.BackgroundColor3 = colors.control
+hide.BackgroundTransparency = 0
 
 local content = create("Frame", panel, {
     BackgroundTransparency = 1,
@@ -92,6 +94,7 @@ end
 
 local status = addRow("TextLabel", "Controles de teste", 1)
 status.TextXAlignment = Enum.TextXAlignment.Left
+
 local hint = addRow("TextLabel", "Voo: movimento + E/Q para subir/descer", 6)
 hint.TextColor3 = colors.muted
 hint.TextSize = 13
@@ -109,19 +112,19 @@ end
 hide.Activated:Connect(function()
     setPanelVisible(false)
 end)
+
 open.Activated:Connect(function()
     setPanelVisible(true)
 end)
 
+-- Toggle with Right Shift
 local inputConnection = UserInputService.InputBegan:Connect(function(input, processed)
     if not processed and input.KeyCode == Enum.KeyCode.RightShift and not UserInputService:GetFocusedTextBox() then
         setPanelVisible(not panel.Visible)
     end
 end)
-screen.Destroying:Once(function()
-    inputConnection:Disconnect()
-end)
 
+-- Input Helpers
 local function getHumanoid()
     local character = player.Character
     return character and character:FindFirstChildOfClass("Humanoid")
@@ -162,6 +165,7 @@ addNumberInput("JumpPower", 0, 1000, 3, function(humanoid, value)
     humanoid.JumpPower = value
 end)
 
+-- Stamina Toggle
 local stamina = addRow("TextButton", "[ ] Stamina infinita", 4)
 local staminaAttribute = "DebugInfiniteStamina"
 stamina.Activated:Connect(function()
@@ -171,14 +175,22 @@ stamina.Activated:Connect(function()
     stamina.BackgroundColor3 = if enabled then colors.accent else colors.control
 end)
 
+-- Flight Logic
 local fly = addRow("TextButton", "[ ] Voar", 5)
 local flightConnection
 local flightAttachment
+local velocityConstraint
 
 local function stopFlight()
     if flightConnection then
         flightConnection:Disconnect()
         flightConnection = nil
+    end
+    if velocityConstraint then
+        velocityConstraint:Destroy()
+        velocityConstraint = nil
+    end
+    if flightAttachment then
         flightAttachment:Destroy()
         flightAttachment = nil
     end
@@ -200,7 +212,7 @@ fly.Activated:Connect(function()
     end
 
     flightAttachment = create("Attachment", root, { Name = "DebugFlight" })
-    local velocity = create("LinearVelocity", flightAttachment, {
+    velocityConstraint = create("LinearVelocity", flightAttachment, {
         Attachment0 = flightAttachment,
         RelativeTo = Enum.ActuatorRelativeTo.World,
         ForceLimitsEnabled = false,
@@ -222,19 +234,19 @@ fly.Activated:Connect(function()
                 height -= 1
             end
         end
-        velocity.VectorVelocity = humanoid.MoveDirection * 60 + Vector3.new(0, height * 45, 0)
+        velocityConstraint.VectorVelocity = humanoid.MoveDirection * 60 + Vector3.new(0, height * 45, 0)
     end)
 
     fly.Text = "[x] Voar"
     fly.BackgroundColor3 = colors.accent
 end)
 
+-- Cleanup
 local characterConnection = player.CharacterRemoving:Connect(stopFlight)
+
 screen.Destroying:Once(function()
+    inputConnection:Disconnect()
     characterConnection:Disconnect()
-    if flightConnection then
-        flightConnection:Disconnect()
-        flightAttachment:Destroy()
-    end
+    stopFlight()
     player:SetAttribute(staminaAttribute, nil)
 end)
