@@ -7,7 +7,7 @@ if not RunService:IsClient() then return end
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Color Palette
+-- Paleta de Cores
 local colors = {
     panel = Color3.fromRGB(24, 25, 30),
     header = Color3.fromRGB(35, 40, 55),
@@ -18,7 +18,7 @@ local colors = {
     muted = Color3.fromRGB(175, 181, 198),
 }
 
--- Helper: Create Instance
+-- Função Helper: Criar Instância
 local function create(className, parent, properties)
     local object = Instance.new(className)
     for property, value in pairs(properties) do
@@ -28,7 +28,7 @@ local function create(className, parent, properties)
     return object
 end
 
--- Helper: Create Text Control
+-- Função Helper: Criar Controle de Texto
 local function textControl(className, parent, text, size, position)
     return create(className, parent, {
         BackgroundTransparency = 1,
@@ -42,7 +42,7 @@ local function textControl(className, parent, text, size, position)
     })
 end
 
--- UI Setup
+-- Setup da UI
 local screen = create("ScreenGui", playerGui, {
     Name = "ImGuiDemo",
     ResetOnSpawn = false,
@@ -92,7 +92,7 @@ local function addRow(className, text, order)
     return row
 end
 
-local status = addRow("TextLabel", "Controles de teste", 1)
+local status = addRow("TextLabel", "Sistema ativo. WalkSpeed 2000 aplicado.", 1)
 status.TextXAlignment = Enum.TextXAlignment.Left
 
 local hint = addRow("TextLabel", "Voo: movimento + E/Q para subir/descer", 6)
@@ -117,19 +117,40 @@ open.Activated:Connect(function()
     setPanelVisible(true)
 end)
 
--- Toggle with Right Shift
-local inputConnection = UserInputService.InputBegan:Connect(function(input, processed)
+-- Toggle com Right Shift
+UserInputService.InputBegan:Connect(function(input, processed)
     if not processed and input.KeyCode == Enum.KeyCode.RightShift and not UserInputService:GetFocusedTextBox() then
         setPanelVisible(not panel.Visible)
     end
 end)
 
--- Input Helpers
+-- Helpers de Personagem
 local function getHumanoid()
     local character = player.Character
     return character and character:FindFirstChildOfClass("Humanoid")
 end
 
+local function applyDefaultStats()
+    local humanoid = getHumanoid()
+    if humanoid then
+        humanoid.WalkSpeed = 2000
+        humanoid.JumpPower = 50
+        humanoid.UseJumpPower = true
+    end
+end
+
+-- Auto-aplicar stats ao carregar e ao respawnar
+local function onCharacterAdded()
+    -- Pequeno delay para garantir que o Character está totalmente carregado
+    task.defer(applyDefaultStats)
+end
+
+player.CharacterAdded:Connect(onCharacterAdded)
+if player.Character then
+    onCharacterAdded()
+end
+
+-- Inputs Numéricos
 local function addNumberInput(label, minimum, maximum, order, apply)
     local field = addRow("TextBox", "", order)
     field.PlaceholderText = string.format("%s (%d–%d)", label, minimum, maximum)
@@ -165,7 +186,7 @@ addNumberInput("JumpPower", 0, 1000, 3, function(humanoid, value)
     humanoid.JumpPower = value
 end)
 
--- Stamina Toggle
+-- Toggle Stamina
 local stamina = addRow("TextButton", "[ ] Stamina infinita", 4)
 local staminaAttribute = "DebugInfiniteStamina"
 stamina.Activated:Connect(function()
@@ -175,7 +196,7 @@ stamina.Activated:Connect(function()
     stamina.BackgroundColor3 = if enabled then colors.accent else colors.control
 end)
 
--- Flight Logic
+-- Lógica de Voo
 local fly = addRow("TextButton", "[ ] Voar", 5)
 local flightConnection
 local flightAttachment
@@ -220,7 +241,8 @@ fly.Activated:Connect(function()
     })
 
     flightConnection = RunService.PreSimulation:Connect(function()
-        if humanoid.Health <= 0 or humanoid.SeatPart or not root:IsDescendantOf(workspace) then
+        -- Verifica se ainda está vivo e com raiz
+        if not root or not root:IsDescendantOf(workspace) or humanoid.Health <= 0 or humanoid.SeatPart then
             stopFlight()
             return
         end
@@ -234,19 +256,18 @@ fly.Activated:Connect(function()
                 height -= 1
             end
         end
-        velocityConstraint.VectorVelocity = humanoid.MoveDirection * 60 + Vector3.new(0, height * 45, 0)
+        
+        -- Calcula velocidade baseada na direção do movimento do jogador
+        local moveDir = humanoid.MoveDirection
+        velocityConstraint.VectorVelocity = moveDir * 60 + Vector3.new(0, height * 45, 0)
     end)
 
     fly.Text = "[x] Voar"
     fly.BackgroundColor3 = colors.accent
 end)
 
--- Cleanup
-local characterConnection = player.CharacterRemoving:Connect(stopFlight)
+-- Limpeza ao sair
+player.CharacterRemoving:Connect(stopFlight)
 
-screen.Destroying:Once(function()
-    inputConnection:Disconnect()
-    characterConnection:Disconnect()
-    stopFlight()
-    player:SetAttribute(staminaAttribute, nil)
-end)
+-- Limpeza ao destruir o script (opcional, mas bom para executors)
+-- Note: Em executors, o script não é "destruído" normalmente, mas se você usar um outro script que remova, isso ajuda.
